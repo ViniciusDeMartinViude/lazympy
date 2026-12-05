@@ -120,7 +120,16 @@ class Backend:
         return f"Download verified: {destination} | SHA256 {expected}"
 
     def mutate(self, port, operation, parent, name, value):
-        return self._run(port, "exec", remote_mutation_code(operation, parent, name, value))
+        code = remote_mutation_code(operation, parent, name, value)
+        # Send a single physical line to the raw REPL; retain device-side guards.
+        with self._lock:
+            try:
+                return self._run(port, "exec", f"exec({code!r})", timeout=60)
+            except subprocess.TimeoutExpired as exc:
+                raise RuntimeError(
+                    f"Remote {operation} timed out after 60 seconds. Outcome unknown; "
+                    "refresh the remote directory before attempting another modification."
+                ) from exc
 
 
 def file_hash(path):
