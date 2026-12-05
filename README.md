@@ -35,7 +35,9 @@ F1 opens the complete scrollable shortcut reference; the main footer shows essen
 
 Select a serial device and focus a local Python file, then press F6. Confirm the filename, port and SHA256 of the captured source. LazyMPY keeps its interface active and uses the mpremote serial transport without a soft reset. Output streams into the preview panel; F8 or Ctrl+C sends a device interrupt. There is no automatic upload or reset, but arbitrary script code may change the device or operate actuators. Use safe maintenance conditions. A host interruption does not prove the device stopped. On return, cached remote listings are invalidated and F9 displays the last exit status and elapsed time. The last 64 Ki characters of output are retained in memory. The serial transport API is not stable across all mpremote versions. Protected startup filenames are blocked. F1 lists all shortcuts.
 
-## Roadmap
+## Device management
+
+F10 opens a dedicated dashboard for the selected port. R requests metrics; G runs garbage collection; M and S request memory and root filesystem diagnostics. B and H request soft and hard reset respectively, with explicit confirmation. Disconnect actuators before reset; startup behavior depends on firmware and mpremote. Reset outcome is not guaranteed by host exit status. No automatic polling, retry or reconnect; R explicitly checks communication again after confirming safe hardware state. Unsupported optional metrics are unavailable. RAM represents the MicroPython heap, storage represents the root filesystem, not physical flash. Closing the dashboard invalidates remote listings.\n\n## Roadmap
 
 - Device discovery and explicit read-only inspection (first increment)
 - Remote file navigation, preview and local file transfers

@@ -14,6 +14,7 @@ from textual.widgets import Header, Label, ListItem, ListView, RichLog
 
 from .backend import Backend, discover
 from .comparison import compare_entries, excluded, sync_plan
+from .device import DeviceDashboard
 from .dialogs import FileDialog
 from .editor import EditorScreen, decode_text, read_local
 from .execution import RunConfirmation, script_snapshot
@@ -83,6 +84,7 @@ class LazyMPY(App):
         ("f6", "run_script", "Run local script"),
         ("f8", "stop_script", "Interrupt script"),
         ("f9", "run_result", "Last execution result"),
+        ("f10", "device_dashboard", "Device management"),
         Binding("ctrl+c", "stop_script", "Interrupt script", show=False, priority=True),
         ("q", "quit", "Quit"),
     ]
@@ -122,7 +124,7 @@ class LazyMPY(App):
                 yield Label("[5] Operation log", markup=False)
                 yield RichLog(id="log", markup=False, wrap=True)
         yield Label("Ready | no active serial session", id="status", markup=False)
-        yield Label("F1 Keys | F3 Edit | F4 REPL | F6 Run | F8 Stop | F9 Result",
+        yield Label("F1 Keys | F3 Edit | F4 REPL | F6 Run | F8 Stop | F9 Result | F10 Device",
                     id="shortcut-bar", markup=False)
 
     async def on_mount(self):
@@ -614,6 +616,25 @@ class LazyMPY(App):
         if self.last_execution and self.run_output:
             preview.write(Text(self.run_output))
         preview.focus()
+
+    def action_device_dashboard(self):
+        if self.busy:
+            self.log_message("Operation already in progress.")
+            return
+        port = self._selected_port()
+        if not port:
+            self.log_message("Select a serial device first.")
+            return
+        self.busy = True
+
+        async def closed(_reset_attempted):
+            try:
+                await self._clear_remote()
+            finally:
+                self.busy = False
+                self.query_one("#status", Label).update("Device dashboard closed | f refresh")
+
+        self.push_screen(DeviceDashboard(port, self.backend), closed)
 
     def action_repl(self):
         if self.busy:

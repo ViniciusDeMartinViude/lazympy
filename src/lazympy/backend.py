@@ -11,6 +11,7 @@ from threading import RLock
 from serial.tools import list_ports
 
 from .comparison import text_diff
+from .device import GC_CODE, METRICS_CODE, parse_metrics
 from .editor import LIMIT
 from .execution import execute_script
 from .filesystem import remote_entries
@@ -53,6 +54,26 @@ class Backend:
     def run_script(self, port, data, stop=None, output=None):
         with self._lock:
             return execute_script(port, data, stop, output)
+
+    def device_operation(self, port, operation):
+        if operation == "metrics":
+            return parse_metrics(self._run(port, "exec", f"exec({METRICS_CODE!r})", timeout=30))
+        if operation == "gc":
+            return self._run(port, "exec", f"exec({GC_CODE!r})", timeout=30)
+        if operation == "memory":
+            return self._run(port, "exec", "import micropython; micropython.mem_info()")
+        if operation == "storage":
+            return self._run(port, "exec", "import os; print(os.statvfs('/'))")
+        if operation in ("soft", "hard"):
+            command = "soft-reset" if operation == "soft" else "reset"
+            try:
+                self._run(port, command, timeout=20)
+            except (RuntimeError, subprocess.TimeoutExpired, OSError) as exc:
+                raise RuntimeError(
+                    "Reset outcome unknown. Inspect the device before refreshing."
+                ) from exc
+            return "Reset command returned. Verify safe device state before refreshing."
+        raise ValueError("Unknown device operation.")
 
     def info(self, port: str) -> str:
         return self._run(

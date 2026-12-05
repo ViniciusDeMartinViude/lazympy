@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lazympy"
-version = "0.3.0.dev3"
+version = "0.3.0.dev4"
 description = "Keyboard-driven terminal interface for MicroPython devices"
 requires-python = ">=3.11"
 dependencies = ["textual[syntax]>=0.89,<8", "mpremote>=1.24", "pyserial>=3.5"]
