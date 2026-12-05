@@ -11,6 +11,7 @@ from threading import RLock
 from serial.tools import list_ports
 
 from .filesystem import remote_entries
+from .mutations import remote_mutation_code
 
 
 def discover():
@@ -117,6 +118,9 @@ class Backend:
             # Atomic, no-replace publication on the same filesystem.
             os.link(first, destination)
         return f"Download verified: {destination} | SHA256 {expected}"
+
+    def mutate(self, port, operation, parent, name, value):
+        return self._run(port, "exec", remote_mutation_code(operation, parent, name, value))
 
 
 def file_hash(path):

@@ -9,6 +9,8 @@ from textual.containers import Horizontal, Vertical
 from textual.widgets import Footer, Header, Label, ListItem, ListView, RichLog
 
 from .backend import Backend, discover
+from .dialogs import FileDialog
+from .mutations import local_mutation, validate_name
 from .filesystem import Entry, local_entries, preview_text, remote_join, safe_local_name
 
 
@@ -40,6 +42,10 @@ class LazyMPY(App):
         ("5", "focus_panel('log')", "Logs"),
         ("u", "upload", "Upload new"),
         ("d", "download", "Download new"),
+        ("f2", "rename_entry", "Rename"),
+        ("f7", "mkdir_entry", "New dir"),
+        ("delete", "delete_entry", "Delete"),
+        ("f5", "refresh_panel", "Refresh"),
         ("q", "quit", "Quit"),
     ]
 
@@ -180,6 +186,11 @@ class LazyMPY(App):
                 self.remote_items = []
                 await self.query_one("#remote", ListView).clear()
                 self.query_one("#remote-label", Label).update("[3] Uploaded: press f to refresh")
+            elif operation == "mutate":
+                self.log_message("Remote operation completed.")
+                self.remote_items = []
+                await self.query_one("#remote", ListView).clear()
+                self.query_one("#remote-label", Label).update("[3] Changed: F5 to refresh")
             elif operation == "download":
                 self.log_message(output)
                 await self.action_local_refresh()
@@ -282,6 +293,69 @@ class LazyMPY(App):
             return
         self._start("download", self.remote_port, remote_join(self.remote_path, entry.name),
                     self.local_path / name)
+
+    async def action_refresh_panel(self):
+        if self.busy:
+            return
+        if self.focused is self.query_one("#local"):
+            await self.action_local_refresh()
+        elif self.focused is self.query_one("#remote"):
+            self._start("directory", self.remote_port, self.remote_path)
+        else:
+            self.log_message("Focus a filesystem panel first.")
+
+    def action_rename_entry(self):
+        self._mutation_dialog("rename")
+
+    def action_mkdir_entry(self):
+        self._mutation_dialog("mkdir")
+
+    def action_delete_entry(self):
+        self._mutation_dialog("delete")
+
+    def _mutation_dialog(self, operation):
+        if self.busy:
+            return
+        view = self.focused
+        if not isinstance(view, ListView) or view.id not in ("local", "remote"):
+            self.log_message("Focus a filesystem panel first.")
+            return
+        remote = view.id == "remote"
+        if remote and not self.remote_port:
+            self.log_message("Open a remote directory first.")
+            return
+        parent = self.remote_path if remote else self.local_path
+        port = self.remote_port if remote else None
+        items = self.remote_items if remote else self.local_items
+        index = view.index
+        name = ""
+        if operation != "mkdir":
+            if index is None or not 0 <= index < len(items):
+                return
+            name = items[index].name
+            try:
+                validate_name(name)
+            except ValueError as exc:
+                self.log_message(str(exc))
+                return
+        location = f"{port}:{parent}" if remote else str(parent)
+
+        async def complete(value):
+            if value is None:
+                return
+            try:
+                if operation != "delete":
+                    validate_name(value)
+                if remote:
+                    self._start("mutate", port, operation, parent, name, value)
+                else:
+                    local_mutation(operation, parent, name, value)
+                    self.log_message(f"Local {operation} completed.")
+                    await self.action_local_refresh()
+            except (OSError, ValueError) as exc:
+                self.log_message(f"Error: {exc}")
+
+        self.push_screen(FileDialog(operation, location, name), complete)
 
     def action_quit(self):
         if self.busy:

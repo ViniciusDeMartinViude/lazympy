@@ -15,6 +15,10 @@ Serial discovery does not open ports. Select a port and press **i** for informat
 
 **Safety:** mpremote operations can interrupt running MicroPython code even when using resume. Disconnect actuators or place robots in a safe maintenance state before inspection. No automatic board probing, resets, writes, or background polling. Transfers are explicit and must be performed only while hardware and other filesystem writers are inactive. A timeout is not a guarantee of device recovery.
 
+## File management
+
+F5 refreshes the focused filesystem. F7 creates a directory, F2 renames a file, and Delete removes a file or empty directory after explicit confirmation. Existing destinations, parent entries, boot/main Python files and .git names are protected for these operations. Directory rename and recursive deletion are disabled. Local file rename requires hard-link support. Remote mutations require exclusive maintenance access. Overwriting remains disabled.
+
 ## Roadmap
 
 - Device discovery and explicit read-only inspection (first increment)
