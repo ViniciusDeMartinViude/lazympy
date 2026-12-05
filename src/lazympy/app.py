@@ -4,6 +4,7 @@ from subprocess import SubprocessError
 from typing import ClassVar
 
 from rich.syntax import Syntax
+from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.widgets import Footer, Header, Label, ListItem, ListView, RichLog
@@ -13,6 +14,24 @@ from .comparison import compare_entries, excluded, sync_plan
 from .dialogs import FileDialog
 from .filesystem import Entry, local_entries, preview_text, remote_join, safe_local_name
 from .mutations import local_mutation, validate_name
+
+
+COMPARISON_COLORS = {
+    "=": "#78dbab",
+    "!": "#fbbf24",
+    "L": "#60a5fa",
+    "R": "#c4b5fd",
+    "?": "#94a3b8",
+    "X": "#f87171",
+    "/": "#94a3b8",
+}
+
+
+def comparison_line(state, remainder):
+    line = Text()
+    line.append(state, style=COMPARISON_COLORS.get(state, "default"))
+    line.append(remainder)
+    return line
 
 
 class LazyMPY(App):
@@ -105,7 +124,8 @@ class LazyMPY(App):
         for entry in entries:
             size = "<DIR>" if entry.directory else f"{entry.size:,} B"
             state = self.comparison.get(entry.name, " ")
-            await view.append(ListItem(Label(f"{state} {entry.name:<32} {size:>12}", markup=False)))
+            line = comparison_line(state, f" {entry.name:<32} {size:>12}")
+            await view.append(ListItem(Label(line, markup=False)))
         if entries:
             view.index = 0
 
@@ -440,7 +460,8 @@ class LazyMPY(App):
         preview = self.query_one("#preview", RichLog)
         preview.clear()
         preview.write("READ-ONLY PLAN | cached directory snapshots | no changes applied")
-        preview.write(sync_plan(self.comparison))
+        for line in sync_plan(self.comparison).splitlines():
+            preview.write(comparison_line(line[:1], line[1:]))
 
     def action_quit(self):
         if self.busy:
