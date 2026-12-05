@@ -1,5 +1,7 @@
 # LazyMPY
 
+![LazyMPY — MicroPython development. Without leaving your terminal.](docs/assets/lazympy-banner.svg)
+
 [![CI](https://github.com/ViniciusDeMartinViude/lazympy/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ViniciusDeMartinViude/lazympy/actions/workflows/ci.yml)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
 ![License MIT](https://img.shields.io/badge/license-MIT-green)
