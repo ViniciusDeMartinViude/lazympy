@@ -2,11 +2,13 @@
 from hashlib import sha256
 from pathlib import Path
 from subprocess import SubprocessError
+from threading import Event
 from typing import ClassVar
 
 from rich.syntax import Syntax
 from rich.text import Text
 from textual.app import App, ComposeResult
+from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.widgets import Header, Label, ListItem, ListView, RichLog
 
@@ -79,7 +81,9 @@ class LazyMPY(App):
         ("s", "sync_plan", "Plan"),
         ("f4", "repl", "REPL"),
         ("f6", "run_script", "Run local script"),
+        ("f8", "stop_script", "Interrupt script"),
         ("f9", "run_result", "Last execution result"),
+        Binding("ctrl+c", "stop_script", "Interrupt script", show=False, priority=True),
         ("q", "quit", "Quit"),
     ]
 
@@ -95,6 +99,8 @@ class LazyMPY(App):
         self.remote_items = []
         self.comparison = {}
         self.last_execution = None
+        self.run_stop = None
+        self.run_output = ""
 
     def compose(self) -> ComposeResult:
         yield Header()
@@ -116,7 +122,7 @@ class LazyMPY(App):
                 yield Label("[5] Operation log", markup=False)
                 yield RichLog(id="log", markup=False, wrap=True)
         yield Label("Ready | no active serial session", id="status", markup=False)
-        yield Label("F1 All keys | F3 Edit | F4 REPL | F5 Refresh | F6 Run | F9 Result",
+        yield Label("F1 Keys | F3 Edit | F4 REPL | F6 Run | F8 Stop | F9 Result",
                     id="shortcut-bar", markup=False)
 
     async def on_mount(self):
@@ -482,6 +488,8 @@ class LazyMPY(App):
             preview.write(comparison_line(line[:1], line[1:]))
 
     def action_shortcuts(self):
+        if self.busy:
+            return
         self.push_screen(ShortcutScreen(self.BINDINGS))
 
     def action_editor(self):
@@ -535,40 +543,67 @@ class LazyMPY(App):
             return
         digest = sha256(data).hexdigest()
 
-        async def confirmed(accepted):
+        def confirmed(accepted):
             if not accepted or self.busy:
                 return
             self.busy = True
             self.last_execution = None
-            self.query_one("#status", Label).update(f"{port} | script execution")
-            try:
-                with self.suspend():
-                    print(f"Running {entry.name} on {port}. Ctrl+C to interrupt.", flush=True)
-                    result = self.backend.run_script(port, data)
-                    print(f"Exit: {result.returncode} | {result.elapsed:.2f}s", flush=True)
-                if result.interrupted:
-                    state = "Interrupted; device state unknown"
-                elif result.returncode == 0:
-                    state = "Completed (exit 0)"
-                else:
-                    state = f"Nonzero exit ({result.returncode}); inspect device"
-                self.last_execution = (
-                    f"{entry.name} | {port}\n{state}\n"
-                    f"Elapsed: {result.elapsed:.2f}s\nSHA256: {digest}"
-                )
-            except (OSError, SubprocessError, RuntimeError, ValueError) as exc:
-                self.last_execution = f"{entry.name} | {port}\nExecution error: {exc}"
-            finally:
-                try:
-                    await self._clear_remote()
-                finally:
-                    self.busy = False
-                    self.query_one("#status", Label).update(
-                        "Execution ended | refresh remote filesystem"
-                    )
-            self.action_run_result()
+            self.run_output = ""
+            self.run_stop = Event()
+            self.query_one("#status", Label).update(f"{port} | running | F8 or Ctrl+C to stop")
+            self.query_one("#preview", RichLog).clear()
+            self.query_one("#preview", RichLog).focus()
+            self.run_worker(
+                lambda: self._run_script_worker(port, entry.name, data, digest),
+                thread=True,
+            )
 
         self.push_screen(RunConfirmation(port, entry.name, digest), confirmed)
+
+    def _run_script_worker(self, port, filename, data, digest):
+        try:
+            result = self.backend.run_script(
+                port, data, self.run_stop,
+                lambda text: self.call_from_thread(self._script_output, text),
+            )
+            if not result.confirmed:
+                state = "Device completion unconfirmed; inspect device"
+            elif result.interrupted:
+                state = "Interrupt requested; script returned"
+            elif result.returncode == 0:
+                state = "Completed (exit 0)"
+            else:
+                state = f"Script error (exit {result.returncode})"
+            summary = f"{state}\\nElapsed: {result.elapsed:.2f}s"
+        except (OSError, RuntimeError, ValueError) as exc:
+            summary = f"Execution error; device state unknown: {exc}"
+        self.call_from_thread(
+            self._script_finished, f"{filename} | {port}\\n{summary}\\nSHA256: {digest}"
+        )
+
+    def _script_output(self, text):
+        self.run_output = (self.run_output + text)[-65536:]
+        self.query_one("#preview", RichLog).write(Text(text))
+
+    async def _script_finished(self, summary):
+        self.last_execution = summary
+        try:
+            await self._clear_remote()
+        finally:
+            self.run_stop = None
+            self.busy = False
+            self.query_one("#status", Label).update("Execution ended | F9 result | f refresh")
+        self.action_run_result()
+
+    def check_action(self, action, parameters):
+        if action == "stop_script" and self.run_stop is None:
+            return False
+        return super().check_action(action, parameters)
+
+    def action_stop_script(self):
+        if self.run_stop is not None:
+            self.run_stop.set()
+            self.query_one("#status", Label).update("Interrupt requested | awaiting device")
 
     def action_run_result(self):
         if self.busy:
@@ -576,6 +611,9 @@ class LazyMPY(App):
         preview = self.query_one("#preview", RichLog)
         preview.clear()
         preview.write(self.last_execution or "No execution results yet.")
+        if self.last_execution and self.run_output:
+            preview.write(Text(self.run_output))
+        preview.focus()
 
     def action_repl(self):
         if self.busy:

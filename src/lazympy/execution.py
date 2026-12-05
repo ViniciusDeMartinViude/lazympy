@@ -1,12 +1,13 @@
 """Exclusive native script execution with an immutable host snapshot."""
-import subprocess
-import sys
+import codecs
 from dataclasses import dataclass
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from threading import Event
 from time import monotonic
 from typing import ClassVar
 
+from mpremote.transport import TransportError
+from mpremote.transport_serial import SerialTransport
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
@@ -30,23 +31,76 @@ class ExecutionResult:
     returncode: int | None
     elapsed: float
     interrupted: bool = False
+    confirmed: bool = True
 
 
-def execute_script(port, data):
+def execute_script(port, data, stop=None, output=None):
     if not port or port.startswith("-"):
         raise ValueError("Select a valid serial port.")
     decode_text(data)
-    with TemporaryDirectory() as folder:
-        path = Path(folder) / "script.py"
-        path.write_bytes(data)
-        command = [sys.executable, "-m", "mpremote", "connect", port,
-                   "resume", "run", str(path)]
-        started = monotonic()
-        try:
-            result = subprocess.run(command, check=False)
-        except KeyboardInterrupt:
-            return ExecutionResult(None, monotonic() - started, True)
-        return ExecutionResult(result.returncode, monotonic() - started)
+    stop = stop if stop is not None else Event()
+    output = output if output is not None else lambda text: None
+    started = monotonic()
+    if stop.is_set():
+        return ExecutionResult(None, 0, True, False)
+    transport = None
+    completed = False
+    interrupted = False
+    decoder = codecs.getincrementaldecoder("utf-8")("replace")
+    try:
+        transport = SerialTransport(port)
+        transport.serial.timeout = 1
+        transport.serial.write_timeout = 5
+        transport.enter_raw_repl(soft_reset=False)
+        if stop.is_set():
+            transport.exit_raw_repl()
+            return ExecutionResult(None, monotonic() - started, True, False)
+        transport.exec_raw_no_follow(data)
+        transport.serial.timeout = 0.1
+        deadline = None
+        eof = 0
+        error = False
+        pending = ""
+        last_emit = monotonic()
+        while eof < 2:
+            if stop.is_set() and not interrupted:
+                transport.serial.write(b"\x03")
+                interrupted = True
+                deadline = monotonic() + 5
+            if deadline is not None and monotonic() >= deadline:
+                break
+            chunk = transport.serial.read(min(4096, transport.serial.in_waiting or 1))
+            for part in chunk.split(b"\x04")[:-1]:
+                if eof == 1 and part:
+                    error = True
+                pending += decoder.decode(part, final=True)
+                decoder.reset()
+                eof += 1
+                if eof == 2:
+                    break
+            if eof < 2:
+                tail = chunk.split(b"\x04")[-1]
+                if eof == 1 and tail:
+                    error = True
+                pending += decoder.decode(tail)
+            if pending and (len(pending) >= 4096 or monotonic() - last_emit >= 0.1 or eof == 2):
+                output(pending)
+                pending = ""
+                last_emit = monotonic()
+        if pending:
+            output(pending)
+        completed = eof == 2
+        if completed:
+            transport.exit_raw_repl()
+        return ExecutionResult(
+            (1 if error else 0) if completed else None,
+            monotonic() - started, interrupted, completed,
+        )
+    except TransportError as exc:
+        raise RuntimeError(f"Serial execution failed; device state unknown: {exc}") from exc
+    finally:
+        if transport is not None:
+            transport.close()
 
 
 class RunConfirmation(ModalScreen):
@@ -74,7 +128,7 @@ class RunConfirmation(ModalScreen):
                 "hardware, change files or reset the board. No script upload is performed.",
                 markup=False,
             )
-            yield Label("Live output in native terminal. Ctrl+C attempts interruption.",
+            yield Label("Live output in LazyMPY. F8 or Ctrl+C requests interruption.",
                         markup=False)
             with Horizontal():
                 yield Button("Cancel", id="cancel")

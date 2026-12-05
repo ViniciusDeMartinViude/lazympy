@@ -2,6 +2,7 @@
 from typing import ClassVar
 
 from textual.app import ComposeResult
+from textual.binding import Binding
 from textual.containers import VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Label
@@ -24,7 +25,11 @@ class ShortcutScreen(ModalScreen):
         with VerticalScroll(id="shortcut-reference"):
             yield Label("ALL SHORTCUTS | Esc closes", markup=False)
             yield Label("Tab / arrows / Enter   Navigate and select", markup=False)
-            for key, _, description in self.shortcuts:
+            for binding in self.shortcuts:
+                if isinstance(binding, Binding):
+                    key, description = binding.key, binding.description
+                else:
+                    key, _, description = binding
                 yield Label(f"{key.upper():<12} {description}", markup=False)
 
     def on_mount(self):

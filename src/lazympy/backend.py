@@ -50,9 +50,9 @@ class Backend:
             result = subprocess.run(command, check=False)
         return result.returncode
 
-    def run_script(self, port, data):
+    def run_script(self, port, data, stop=None, output=None):
         with self._lock:
-            return execute_script(port, data)
+            return execute_script(port, data, stop, output)
 
     def info(self, port: str) -> str:
         return self._run(

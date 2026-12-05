@@ -33,7 +33,7 @@ F1 opens the complete scrollable shortcut reference; the main footer shows essen
 
 ## Script execution
 
-Select a serial device and focus a local Python file, then press F6. Confirm the filename, port and SHA256 of the captured source. LazyMPY suspends its interface and invokes native mpremote run using a temporary host snapshot and resume. Output streams directly to the terminal; Ctrl+C attempts interruption. There is no automatic upload or reset, but arbitrary script code may change the device or operate actuators. Use safe maintenance conditions. A host interruption does not prove the device stopped. On return, cached remote listings are invalidated and F9 displays the last exit status and elapsed time. Output is not captured in the application. Protected startup filenames are blocked. F1 lists all shortcuts.
+Select a serial device and focus a local Python file, then press F6. Confirm the filename, port and SHA256 of the captured source. LazyMPY keeps its interface active and uses the mpremote serial transport without a soft reset. Output streams into the preview panel; F8 or Ctrl+C sends a device interrupt. There is no automatic upload or reset, but arbitrary script code may change the device or operate actuators. Use safe maintenance conditions. A host interruption does not prove the device stopped. On return, cached remote listings are invalidated and F9 displays the last exit status and elapsed time. The last 64 Ki characters of output are retained in memory. The serial transport API is not stable across all mpremote versions. Protected startup filenames are blocked. F1 lists all shortcuts.
 
 ## Roadmap
 
