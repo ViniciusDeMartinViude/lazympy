@@ -19,6 +19,10 @@ Serial discovery does not open ports. Select a port and press **i** for informat
 
 F5 refreshes the focused filesystem. F7 creates a directory, F2 renames a file, and Delete removes a file or empty directory after explicit confirmation. Existing destinations, parent entries, boot/main Python files and .git names are protected for these operations. Directory rename and recursive deletion are disabled. Local file rename requires hard-link support. Remote mutations require exclusive maintenance access. Overwriting remains disabled.
 
+## Comparison and planning
+
+Open both directories and press c to compare their currently loaded listings (F5 refreshes each pane). ? means equal size but unverified, ! means different size/type or hash, = means SHA-256 match at verification time, L/R means local/remote only, X excluded, / directory. Select a matching file and press h to verify full hashes or x for a UTF-8 diff (64 KiB per file). s shows a read-only plan in the preview panel; no synchronization writes are performed. Comparisons are non-recursive and exact-name based. Default exclusions cover protected names and common config/credential filenames; patterns are defined in comparison.py, not yet editable in the UI. Secret masking is heuristic. Work with inactive filesystem writers; refresh after external changes. Remote hash checks use a temporary host copy, not device-side hashing.
+
 ## Roadmap
 
 - Device discovery and explicit read-only inspection (first increment)

@@ -9,6 +9,7 @@ from textual.containers import Horizontal, Vertical
 from textual.widgets import Footer, Header, Label, ListItem, ListView, RichLog
 
 from .backend import Backend, discover
+from .comparison import compare_entries, excluded, sync_plan
 from .dialogs import FileDialog
 from .filesystem import Entry, local_entries, preview_text, remote_join, safe_local_name
 from .mutations import local_mutation, validate_name
@@ -46,6 +47,10 @@ class LazyMPY(App):
         ("f7", "mkdir_entry", "New dir"),
         ("delete", "delete_entry", "Delete"),
         ("f5", "refresh_panel", "Refresh"),
+        ("c", "compare", "Compare"),
+        ("h", "verify_hash", "Hash"),
+        ("x", "show_diff", "Diff"),
+        ("s", "sync_plan", "Plan"),
         ("q", "quit", "Quit"),
     ]
 
@@ -59,6 +64,7 @@ class LazyMPY(App):
         self.remote_port = None
         self.local_items = []
         self.remote_items = []
+        self.comparison = {}
 
     def compose(self) -> ComposeResult:
         yield Header()
@@ -98,7 +104,8 @@ class LazyMPY(App):
         await view.clear()
         for entry in entries:
             size = "<DIR>" if entry.directory else f"{entry.size:,} B"
-            await view.append(ListItem(Label(f"{entry.name:<32} {size:>12}", markup=False)))
+            state = self.comparison.get(entry.name, " ")
+            await view.append(ListItem(Label(f"{state} {entry.name:<32} {size:>12}", markup=False)))
         if entries:
             view.index = 0
 
@@ -108,16 +115,20 @@ class LazyMPY(App):
         except OSError as exc:
             self.log_message(f"Local error: {exc}")
             return
+        self.comparison = {}
         self.local_items = [Entry("..", True), *items]
         self.query_one("#local-label", Label).update(f"[2] {self.local_path}")
         await self._populate("#local", self.local_items)
+        await self._populate("#remote", self.remote_items)
 
     async def _clear_remote(self):
+        self.comparison = {}
         self.remote_port = None
         self.remote_path = "/"
         self.remote_items = []
         self.query_one("#remote-label", Label).update("[3] Remote: press f to open")
         await self.query_one("#remote", ListView).clear()
+        await self._populate("#local", self.local_items)
 
     async def action_scan(self):
         if self.busy:
@@ -172,6 +183,8 @@ class LazyMPY(App):
     async def _finish(self, operation, port, args, output):
         try:
             if operation == "directory":
+                self.comparison = {}
+                await self._populate("#local", self.local_items)
                 self.remote_port = port
                 self.remote_path = args[0]
                 self.remote_items = [Entry("..", True), *output]
@@ -181,13 +194,25 @@ class LazyMPY(App):
                 self.log_message("Remote directory loaded.")
             elif operation == "preview":
                 self._show_preview(args[0], output)
+            elif operation == "compare_file":
+                state, report = output
+                self.comparison[args[0].name] = state
+                await self._render_comparison()
+                preview = self.query_one("#preview", RichLog)
+                preview.clear()
+                preview.write(report)
+                self.log_message(f"Hash comparison completed: {args[0].name} {state}")
             elif operation == "upload":
                 self.log_message(output)
+                self.comparison = {}
+                await self._populate("#local", self.local_items)
                 self.remote_items = []
                 await self.query_one("#remote", ListView).clear()
                 self.query_one("#remote-label", Label).update("[3] Uploaded: press f to refresh")
             elif operation == "mutate":
                 self.log_message("Remote operation completed.")
+                self.comparison = {}
+                await self._populate("#local", self.local_items)
                 self.remote_items = []
                 await self.query_one("#remote", ListView).clear()
                 self.query_one("#remote-label", Label).update("[3] Changed: F5 to refresh")
@@ -356,6 +381,66 @@ class LazyMPY(App):
                 self.log_message(f"Error: {exc}")
 
         self.push_screen(FileDialog(operation, location, name), complete)
+
+    async def _render_comparison(self):
+        for panel, items in (("local", self.local_items), ("remote", self.remote_items)):
+            view = self.query_one(f"#{panel}", ListView)
+            index = view.index
+            await self._populate(f"#{panel}", items)
+            if index is not None and 0 <= index < len(items):
+                view.index = index
+
+    async def action_compare(self):
+        if self.busy or not self.remote_items:
+            self.log_message("Open a remote directory first.")
+            return
+        self.comparison = compare_entries(self.local_items, self.remote_items)
+        await self._render_comparison()
+        self.log_message("Directory snapshot compared; ? means hash not verified.")
+        self.action_sync_plan()
+
+    def _compare_selected(self, show_diff):
+        if self.busy or not self.remote_items:
+            return
+        view = self.focused
+        if not isinstance(view, ListView) or view.id not in ("local", "remote"):
+            self.log_message("Focus a file pane first.")
+            return
+        items = self.local_items if view.id == "local" else self.remote_items
+        entry = self._chosen_file(view.id, items)
+        if entry is None:
+            return
+        if excluded(entry.name):
+            self.log_message("Excluded or protected filename; comparison blocked.")
+            return
+        if not all(any(e.name == entry.name and not e.directory for e in side)
+                   for side in (self.local_items, self.remote_items)):
+            self.log_message("A matching file is required in both directories.")
+            return
+        try:
+            name = safe_local_name(entry.name)
+        except ValueError as exc:
+            self.log_message(str(exc))
+            return
+        if not self.comparison:
+            self.comparison = compare_entries(self.local_items, self.remote_items)
+        self._start("compare_file", self.remote_port, self.local_path / name,
+                    remote_join(self.remote_path, name), show_diff)
+
+    def action_verify_hash(self):
+        self._compare_selected(False)
+
+    def action_show_diff(self):
+        self._compare_selected(True)
+
+    def action_sync_plan(self):
+        if self.busy or not self.comparison:
+            self.log_message("Press c to compare directory snapshots first.")
+            return
+        preview = self.query_one("#preview", RichLog)
+        preview.clear()
+        preview.write("READ-ONLY PLAN | cached directory snapshots | no changes applied")
+        preview.write(sync_plan(self.comparison))
 
     def action_quit(self):
         if self.busy:

@@ -10,6 +10,7 @@ from threading import RLock
 
 from serial.tools import list_ports
 
+from .comparison import text_diff
 from .filesystem import remote_entries
 from .mutations import remote_mutation_code
 
@@ -118,6 +119,23 @@ class Backend:
             # Atomic, no-replace publication on the same filesystem.
             os.link(first, destination)
         return f"Download verified: {destination} | SHA256 {expected}"
+
+    def compare_file(self, port, local, remote, show_diff=False):
+        # Temporary host-only copy avoids requiring hashlib on older firmware.
+        local = Path(local)
+        if local.is_symlink() or not local.is_file():
+            raise ValueError("Select a regular local file.")
+        with self._lock, TemporaryDirectory() as directory:
+            copy = Path(directory) / "remote.bin"
+            self._run(port, "fs", "cp", ":" + remote, str(copy), timeout=120)
+            state = "=" if file_hash(local) == file_hash(copy) else "!"
+            report = f"SHA-256 comparison: {local.name} | {state}"
+            if show_diff:
+                limit = 65536
+                if max(local.stat().st_size, copy.stat().st_size) > limit:
+                    raise ValueError("Text diff limited to 64 KiB per file.")
+                report += "\n" + text_diff(local.read_bytes(), copy.read_bytes())
+            return state, report
 
     def mutate(self, port, operation, parent, name, value):
         code = remote_mutation_code(operation, parent, name, value)
