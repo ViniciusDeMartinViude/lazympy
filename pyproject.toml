@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lazympy"
+version = "0.1.0.dev0"
+description = "Keyboard-driven terminal interface for MicroPython devices"
+requires-python = ">=3.11"
+dependencies = ["textual>=0.89,<8", "mpremote>=1.24", "pyserial>=3.5"]
+readme = "README.md"
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.9"]
+
+[project.scripts]
+lazympy = "lazympy.app:main"
+
+[tool.ruff]
+line-length = 100
