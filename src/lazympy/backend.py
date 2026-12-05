@@ -8,9 +8,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import RLock
 
-from .filesystem import remote_entries
-
 from serial.tools import list_ports
+
+from .filesystem import remote_entries
 
 
 def discover():
