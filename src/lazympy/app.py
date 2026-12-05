@@ -20,7 +20,8 @@ class LazyMPY(App):
     #local-pane, #remote-pane { width: 1fr; border: round $primary; }
     #output { height: 35%; }
     #preview-pane, #log-pane { width: 1fr; border: round $primary; }
-    #devices:focus-within, #local-pane:focus-within, #remote-pane:focus-within { border: round $accent; }
+    #devices:focus-within, #local-pane:focus-within, #remote-pane:focus-within,
+    #preview-pane:focus-within, #log-pane:focus-within { border: round $accent; }
     #status { height: 1; }
     ListView { height: 1fr; }
     RichLog { height: 1fr; }
