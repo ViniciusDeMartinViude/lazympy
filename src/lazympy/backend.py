@@ -11,6 +11,7 @@ from threading import RLock
 from serial.tools import list_ports
 
 from .comparison import text_diff
+from .editor import LIMIT
 from .filesystem import remote_entries
 from .mutations import remote_mutation_code
 
@@ -128,6 +129,13 @@ class Backend:
             # Atomic, no-replace publication on the same filesystem.
             os.link(first, destination)
         return f"Download verified: {destination} | SHA256 {expected}"
+
+    def editor_read(self, port, path):
+        with self._lock, TemporaryDirectory() as directory:
+            copy = Path(directory) / "editor.bin"
+            self._run(port, "fs", "cp", ":" + path, str(copy), timeout=120)
+            with copy.open("rb") as stream:
+                return stream.read(LIMIT + 1)
 
     def compare_file(self, port, local, remote, show_diff=False):
         # Temporary host-only copy avoids requiring hashlib on older firmware.

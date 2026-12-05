@@ -7,14 +7,16 @@ from rich.syntax import Syntax
 from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal, Vertical
-from textual.widgets import Footer, Header, Label, ListItem, ListView, RichLog
+from textual.widgets import Header, Label, ListItem, ListView, RichLog
 
 from .backend import Backend, discover
 from .comparison import compare_entries, excluded, sync_plan
 from .dialogs import FileDialog
+from .editor import EditorScreen, decode_text, read_local
 from .filesystem import Entry, local_entries, preview_text, remote_join, safe_local_name
 from .mutations import local_mutation, validate_name
 from .repl import ReplConfirmation
+from .shortcuts import ShortcutScreen
 
 COMPARISON_COLORS = {
     "=": "#78dbab",
@@ -44,12 +46,15 @@ class LazyMPY(App):
     #preview-pane, #log-pane { width: 1fr; border: round $primary; }
     #devices:focus-within, #local-pane:focus-within, #remote-pane:focus-within,
     #preview-pane:focus-within, #log-pane:focus-within { border: round $accent; }
-    #status { height: 1; }
+    #status, #shortcut-bar { height: 1; }
+    #shortcut-bar { background: $panel; color: $text; }
     ListView { height: 1fr; }
     RichLog { height: 1fr; }
     Label { width: 1fr; }
     """
     BINDINGS: ClassVar = [
+        ("f1", "shortcuts", "All shortcuts"),
+        ("f3", "editor", "Editor"),
         ("r", "scan", "Rescan devices"),
         ("i", "inspect", "Device info"),
         ("f", "files", "Remote root"),
@@ -106,7 +111,8 @@ class LazyMPY(App):
                 yield Label("[5] Operation log", markup=False)
                 yield RichLog(id="log", markup=False, wrap=True)
         yield Label("Ready | no active serial session", id="status", markup=False)
-        yield Footer()
+        yield Label("F1 All keys | F2 Rename | F3 Edit | F4 REPL | F5 Refresh | F7 Mkdir",
+                    id="shortcut-bar", markup=False)
 
     async def on_mount(self):
         self.log_message(
@@ -213,6 +219,12 @@ class LazyMPY(App):
                 await self._populate("#remote", self.remote_items)
                 self.query_one("#remote", ListView).focus()
                 self.log_message("Remote directory loaded.")
+            elif operation == "editor_read":
+                try:
+                    decode_text(output)
+                    self.push_screen(EditorScreen(args[0], output))
+                except ValueError as exc:
+                    self.log_message(f"Editor error: {exc}")
             elif operation == "preview":
                 self._show_preview(args[0], output)
             elif operation == "compare_file":
@@ -463,6 +475,41 @@ class LazyMPY(App):
         preview.write("READ-ONLY PLAN | cached directory snapshots | no changes applied")
         for line in sync_plan(self.comparison).splitlines():
             preview.write(comparison_line(line[:1], line[1:]))
+
+    def action_shortcuts(self):
+        self.push_screen(ShortcutScreen(self.BINDINGS))
+
+    def action_editor(self):
+        if self.busy:
+            return
+        view = self.focused
+        if not isinstance(view, ListView) or view.id not in ("local", "remote"):
+            self.log_message("Focus a file pane first.")
+            return
+        items = self.local_items if view.id == "local" else self.remote_items
+        entry = self._chosen_file(view.id, items)
+        if entry is None:
+            return
+        if view.id == "remote":
+            if excluded(entry.name):
+                self.log_message("Sensitive or protected remote file: editor blocked.")
+                return
+            self._start("editor_read", self.remote_port,
+                        remote_join(self.remote_path, entry.name))
+            return
+        path = self.local_path / entry.name
+        try:
+            data = read_local(path)
+            decode_text(data)
+        except (OSError, ValueError) as exc:
+            self.log_message(f"Editor error: {exc}")
+            return
+
+        async def closed(saved):
+            if saved:
+                await self.action_local_refresh()
+
+        self.push_screen(EditorScreen(entry.name, data, path), closed)
 
     def action_repl(self):
         if self.busy:

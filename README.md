@@ -27,6 +27,10 @@ Open both directories and press c to compare their currently loaded listings (F5
 
 Select a serial device and press F4. Confirm the maintenance-state warning to temporarily suspend the file manager and launch the native mpremote REPL with inherited terminal input/output. Use Ctrl+C to interrupt device code and Ctrl-] to exit mpremote and return to LazyMPY. Command editing and history depend on the device REPL. No automatic reset is requested by LazyMPY. File operations are unavailable during the handoff. On return, the remote listing and comparison state are invalidated; press f to reload. REPL commands are unrestricted and can bypass file protections. An embedded console is not yet implemented.
 
+## Editor and shortcuts
+
+F1 opens the complete scrollable shortcut reference; the main footer shows essential function keys on a single line. Select a file and press F3 to open the editor. Python syntax highlighting, line numbers, undo/redo and Ctrl+F search are supported. Ctrl+S saves local files via staged replacement after checking for external changes; Esc closes with explicit discard confirmation if modified. Protected local files are read-only. Remote files are read-only and sensitive filenames are excluded; use the existing download action for a local copy. The editor accepts UTF-8 text up to 256 KiB, preserves uniform CRLF or LF on save, and normalizes mixed line endings. Work without concurrent file writers. No remote writes are performed by the editor.
+
 ## Roadmap
 
 - Device discovery and explicit read-only inspection (first increment)
