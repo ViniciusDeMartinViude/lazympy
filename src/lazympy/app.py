@@ -10,8 +10,8 @@ from textual.widgets import Footer, Header, Label, ListItem, ListView, RichLog
 
 from .backend import Backend, discover
 from .dialogs import FileDialog
-from .mutations import local_mutation, validate_name
 from .filesystem import Entry, local_entries, preview_text, remote_join, safe_local_name
+from .mutations import local_mutation, validate_name
 
 
 class LazyMPY(App):
