@@ -11,9 +11,17 @@ python -m pip install -e ".[dev]"
 lazympy
 ```
 
-The first increment discovers serial ports without opening them. Select a port and explicitly press **i** to inspect it, or **f** to list its root filesystem. **r** rescans ports; **q** quits.
+Serial discovery does not open ports. Select a port and press **i** for information or **f** to open its root directory. **Tab** switches focus, arrows select entries, **Enter** opens directories or previews files, **v** previews, **l** refreshes the local pane, **r** rescans ports, and **q** quits. Remote navigation and bounded UTF-8 previews are available. Keys 1–5 focus devices, local, remote, preview and logs. **u** uploads the highlighted local file into the open remote directory; **d** downloads the highlighted remote file into the open local directory. Both refuse existing destinations. Uploads are staged and verified by readback SHA-256; downloads are read twice and compared before publication. Failed uploads may leave a staging file; inspect it manually. Download publication requires local filesystem hard-link support. Common configuration secrets are masked heuristically in previews, not guaranteed to catch every secret.
 
-**Safety:** mpremote operations can interrupt running MicroPython code even when using resume. Disconnect actuators or place robots in a safe maintenance state before inspection. No automatic board probing, resets, writes, or background polling. A timeout is not a guarantee of device recovery.
+**Safety:** mpremote operations can interrupt running MicroPython code even when using resume. Disconnect actuators or place robots in a safe maintenance state before inspection. No automatic board probing, resets, writes, or background polling. Transfers are explicit and must be performed only while hardware and other filesystem writers are inactive. A timeout is not a guarantee of device recovery.
+
+## File management
+
+F5 refreshes the focused filesystem. F7 creates a directory, F2 renames a file, and Delete removes a file or empty directory after explicit confirmation. Existing destinations, parent entries, boot/main Python files and .git names are protected for these operations. Directory rename and recursive deletion are disabled. Local file rename requires hard-link support. Remote mutations require exclusive maintenance access. Overwriting remains disabled.
+
+## Comparison and planning
+
+Open both directories and press c to compare their currently loaded listings (F5 refreshes each pane). ? means equal size but unverified, ! means different size/type or hash, = means SHA-256 match at verification time, L/R means local/remote only, X excluded, / directory. Select a matching file and press h to verify full hashes or x for a UTF-8 diff (64 KiB per file). s shows a read-only plan in the preview panel; no synchronization writes are performed. Comparisons are non-recursive and exact-name based. Default exclusions cover protected names and common config/credential filenames; patterns are defined in comparison.py, not yet editable in the UI. Secret masking is heuristic. Work with inactive filesystem writers; refresh after external changes. Remote hash checks use a temporary host copy, not device-side hashing.
 
 ## Roadmap
 
@@ -24,6 +32,8 @@ The first increment discovers serial ports without opening them. Select a port a
 - Device profiles and automation
 
 ## Development
+
+Install the optional developer dependencies and enable the local Ruff hook with `python -m pre_commit install`. Activate the development environment before committing. CI also runs Ruff and pytest.
 
 ```sh
 python -m pytest
