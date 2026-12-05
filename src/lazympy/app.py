@@ -15,7 +15,6 @@ from .dialogs import FileDialog
 from .filesystem import Entry, local_entries, preview_text, remote_join, safe_local_name
 from .mutations import local_mutation, validate_name
 
-
 COMPARISON_COLORS = {
     "=": "#78dbab",
     "!": "#fbbf24",
