@@ -3,6 +3,8 @@ import subprocess
 import sys
 from threading import Lock
 
+from .filesystem import remote_entries
+
 from serial.tools import list_ports
 
 
@@ -39,3 +41,25 @@ class Backend:
 
     def files(self, port: str) -> str:
         return self._run(port, "fs", "ls", "/")
+
+    def directory(self, port: str, path: str):
+        code = (
+            "import os, ujson; "
+            f"print('LAZYMPY:' + ujson.dumps(["
+            f"(e[0], e[1], os.stat({path!r}.rstrip('/') + '/' + e[0])[6]) "
+            f"for e in os.ilistdir({path!r})]))"
+        )
+        return remote_entries(self._run(port, "exec", code))
+
+    def preview(self, port: str, path: str):
+        code = (
+            "import ubinascii; "
+            f"f=open({path!r}, 'rb'); "
+            "data=f.read(8193); f.close(); "
+            "print('LAZYMPY:' + ubinascii.hexlify(data).decode())"
+        )
+        output = self._run(port, "exec", code)
+        for line in reversed(output.splitlines()):
+            if line.startswith("LAZYMPY:"):
+                return bytes.fromhex(line.removeprefix("LAZYMPY:"))
+        raise ValueError("Remote preview response missing.")
