@@ -4,10 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lazympy"
-version = "0.2.0"
+version = "0.3.0"
 description = "Keyboard-driven terminal interface for MicroPython devices"
 requires-python = ">=3.11"
-dependencies = ["textual>=0.89,<8", "mpremote>=1.24", "pyserial>=3.5"]
+dependencies = ["textual[syntax]>=0.89,<8", "mpremote>=1.24", "pyserial>=3.5"]
 readme = "README.md"
 
 [project.optional-dependencies]

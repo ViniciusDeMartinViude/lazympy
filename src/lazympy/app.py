@@ -1,19 +1,27 @@
 """Keyboard-driven local and remote filesystem browser."""
+from hashlib import sha256
 from pathlib import Path
 from subprocess import SubprocessError
+from threading import Event
 from typing import ClassVar
 
 from rich.syntax import Syntax
 from rich.text import Text
 from textual.app import App, ComposeResult
+from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
-from textual.widgets import Footer, Header, Label, ListItem, ListView, RichLog
+from textual.widgets import Header, Label, ListItem, ListView, RichLog
 
 from .backend import Backend, discover
 from .comparison import compare_entries, excluded, sync_plan
+from .device import DeviceDashboard
 from .dialogs import FileDialog
+from .editor import EditorScreen, decode_text, read_local
+from .execution import RunConfirmation, script_snapshot
 from .filesystem import Entry, local_entries, preview_text, remote_join, safe_local_name
 from .mutations import local_mutation, validate_name
+from .repl import ReplConfirmation
+from .shortcuts import ShortcutScreen
 
 COMPARISON_COLORS = {
     "=": "#78dbab",
@@ -43,12 +51,15 @@ class LazyMPY(App):
     #preview-pane, #log-pane { width: 1fr; border: round $primary; }
     #devices:focus-within, #local-pane:focus-within, #remote-pane:focus-within,
     #preview-pane:focus-within, #log-pane:focus-within { border: round $accent; }
-    #status { height: 1; }
+    #status, #shortcut-bar { height: 1; }
+    #shortcut-bar { background: $panel; color: $text; }
     ListView { height: 1fr; }
     RichLog { height: 1fr; }
     Label { width: 1fr; }
     """
     BINDINGS: ClassVar = [
+        ("f1", "shortcuts", "All shortcuts"),
+        ("f3", "editor", "Editor"),
         ("r", "scan", "Rescan devices"),
         ("i", "inspect", "Device info"),
         ("f", "files", "Remote root"),
@@ -69,6 +80,12 @@ class LazyMPY(App):
         ("h", "verify_hash", "Hash"),
         ("x", "show_diff", "Diff"),
         ("s", "sync_plan", "Plan"),
+        ("f4", "repl", "REPL"),
+        ("f6", "run_script", "Run local script"),
+        ("f8", "stop_script", "Interrupt script"),
+        ("f9", "run_result", "Last execution result"),
+        ("f10", "device_dashboard", "Device management"),
+        Binding("ctrl+c", "stop_script", "Interrupt script", show=False, priority=True),
         ("q", "quit", "Quit"),
     ]
 
@@ -83,6 +100,9 @@ class LazyMPY(App):
         self.local_items = []
         self.remote_items = []
         self.comparison = {}
+        self.last_execution = None
+        self.run_stop = None
+        self.run_output = ""
 
     def compose(self) -> ComposeResult:
         yield Header()
@@ -104,7 +124,8 @@ class LazyMPY(App):
                 yield Label("[5] Operation log", markup=False)
                 yield RichLog(id="log", markup=False, wrap=True)
         yield Label("Ready | no active serial session", id="status", markup=False)
-        yield Footer()
+        yield Label("F1 Keys | F3 Edit | F4 REPL | F6 Run | F8 Stop | F9 Result | F10 Device",
+                    id="shortcut-bar", markup=False)
 
     async def on_mount(self):
         self.log_message(
@@ -211,6 +232,12 @@ class LazyMPY(App):
                 await self._populate("#remote", self.remote_items)
                 self.query_one("#remote", ListView).focus()
                 self.log_message("Remote directory loaded.")
+            elif operation == "editor_read":
+                try:
+                    decode_text(output)
+                    self.push_screen(EditorScreen(args[0], output))
+                except ValueError as exc:
+                    self.log_message(f"Editor error: {exc}")
             elif operation == "preview":
                 self._show_preview(args[0], output)
             elif operation == "compare_file":
@@ -461,6 +488,186 @@ class LazyMPY(App):
         preview.write("READ-ONLY PLAN | cached directory snapshots | no changes applied")
         for line in sync_plan(self.comparison).splitlines():
             preview.write(comparison_line(line[:1], line[1:]))
+
+    def action_shortcuts(self):
+        if self.busy:
+            return
+        self.push_screen(ShortcutScreen(self.BINDINGS))
+
+    def action_editor(self):
+        if self.busy:
+            return
+        view = self.focused
+        if not isinstance(view, ListView) or view.id not in ("local", "remote"):
+            self.log_message("Focus a file pane first.")
+            return
+        items = self.local_items if view.id == "local" else self.remote_items
+        entry = self._chosen_file(view.id, items)
+        if entry is None:
+            return
+        if view.id == "remote":
+            if excluded(entry.name):
+                self.log_message("Sensitive or protected remote file: editor blocked.")
+                return
+            self._start("editor_read", self.remote_port,
+                        remote_join(self.remote_path, entry.name))
+            return
+        path = self.local_path / entry.name
+        try:
+            data = read_local(path)
+            decode_text(data)
+        except (OSError, ValueError) as exc:
+            self.log_message(f"Editor error: {exc}")
+            return
+
+        async def closed(saved):
+            if saved:
+                await self.action_local_refresh()
+
+        self.push_screen(EditorScreen(entry.name, data, path), closed)
+
+    def action_run_script(self):
+        if self.busy:
+            self.log_message("Operation already in progress.")
+            return
+        if self.focused is not self.query_one("#local"):
+            self.log_message("Focus the local file pane first.")
+            return
+        entry = self._chosen_file("local", self.local_items)
+        port = self._selected_port()
+        if entry is None or not port:
+            self.log_message("Select a local script and serial device.")
+            return
+        try:
+            data = script_snapshot(self.local_path / entry.name)
+        except (OSError, ValueError) as exc:
+            self.log_message(f"Run blocked: {exc}")
+            return
+        digest = sha256(data).hexdigest()
+
+        def confirmed(accepted):
+            if not accepted or self.busy:
+                return
+            self.busy = True
+            self.last_execution = None
+            self.run_output = ""
+            self.run_stop = Event()
+            self.query_one("#status", Label).update(f"{port} | running | F8 or Ctrl+C to stop")
+            self.query_one("#preview", RichLog).clear()
+            self.query_one("#preview", RichLog).focus()
+            self.run_worker(
+                lambda: self._run_script_worker(port, entry.name, data, digest),
+                thread=True,
+            )
+
+        self.push_screen(RunConfirmation(port, entry.name, digest), confirmed)
+
+    def _run_script_worker(self, port, filename, data, digest):
+        try:
+            result = self.backend.run_script(
+                port, data, self.run_stop,
+                lambda text: self.call_from_thread(self._script_output, text),
+            )
+            if not result.confirmed:
+                state = "Device completion unconfirmed; inspect device"
+            elif result.interrupted:
+                state = "Interrupt requested; script returned"
+            elif result.returncode == 0:
+                state = "Completed (exit 0)"
+            else:
+                state = f"Script error (exit {result.returncode})"
+            summary = f"{state}\\nElapsed: {result.elapsed:.2f}s"
+        except (OSError, RuntimeError, ValueError) as exc:
+            summary = f"Execution error; device state unknown: {exc}"
+        self.call_from_thread(
+            self._script_finished, f"{filename} | {port}\\n{summary}\\nSHA256: {digest}"
+        )
+
+    def _script_output(self, text):
+        self.run_output = (self.run_output + text)[-65536:]
+        self.query_one("#preview", RichLog).write(Text(text))
+
+    async def _script_finished(self, summary):
+        self.last_execution = summary
+        try:
+            await self._clear_remote()
+        finally:
+            self.run_stop = None
+            self.busy = False
+            self.query_one("#status", Label).update("Execution ended | F9 result | f refresh")
+        self.action_run_result()
+
+    def check_action(self, action, parameters):
+        if action == "stop_script" and self.run_stop is None:
+            return False
+        return super().check_action(action, parameters)
+
+    def action_stop_script(self):
+        if self.run_stop is not None:
+            self.run_stop.set()
+            self.query_one("#status", Label).update("Interrupt requested | awaiting device")
+
+    def action_run_result(self):
+        if self.busy:
+            return
+        preview = self.query_one("#preview", RichLog)
+        preview.clear()
+        preview.write(self.last_execution or "No execution results yet.")
+        if self.last_execution and self.run_output:
+            preview.write(Text(self.run_output))
+        preview.focus()
+
+    def action_device_dashboard(self):
+        if self.busy:
+            self.log_message("Operation already in progress.")
+            return
+        port = self._selected_port()
+        if not port:
+            self.log_message("Select a serial device first.")
+            return
+        self.busy = True
+
+        async def closed(_reset_attempted):
+            try:
+                await self._clear_remote()
+            finally:
+                self.busy = False
+                self.query_one("#status", Label).update("Device dashboard closed | f refresh")
+
+        self.push_screen(DeviceDashboard(port, self.backend), closed)
+
+    def action_repl(self):
+        if self.busy:
+            self.log_message("Operation already in progress.")
+            return
+        port = self._selected_port()
+        if not port:
+            self.log_message("Select a serial device first.")
+            return
+
+        async def confirmed(accepted):
+            if not accepted or self.busy:
+                return
+            self.busy = True
+            self.query_one("#status", Label).update(f"{port} | exclusive REPL")
+            try:
+                with self.suspend():
+                    self.backend.repl(port)
+                self.log_message("REPL session ended.")
+            except KeyboardInterrupt:
+                self.log_message("REPL interrupted.")
+            except (OSError, SubprocessError, RuntimeError, ValueError) as exc:
+                self.log_message(f"REPL error: {exc}")
+            finally:
+                try:
+                    await self._clear_remote()
+                finally:
+                    self.busy = False
+                    self.query_one("#status", Label).update(
+                        "REPL closed | refresh remote filesystem"
+                    )
+
+        self.push_screen(ReplConfirmation(port), confirmed)
 
     def action_quit(self):
         if self.busy:

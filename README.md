@@ -1,43 +1,61 @@
 # LazyMPY
 
-A keyboard-driven terminal interface for MicroPython, inspired by Lazydocker.
+[![CI](https://github.com/ViniciusDeMartinViude/lazympy/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ViniciusDeMartinViude/lazympy/actions/workflows/ci.yml)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
+![License MIT](https://img.shields.io/badge/license-MIT-green)
 
-## Development preview
+**A keyboard-driven terminal workspace for MicroPython development, inspired by Lazydocker.**
 
-Python 3.11 or newer is required.
+Manage files, edit code, run scripts, inspect connected boards and access the MicroPython REPL without leaving your terminal. Built with Textual, mpremote and pyserial.
+
+## What you can do
+
+- Browse local and device files side by side; preview text, upload and download with SHA-256 readback verification.
+- Compare directories, check file hashes, inspect text diffs and generate read-only synchronization plans.
+- Edit local Python files with syntax highlighting, line numbers, search and undo/redo.
+- Execute local MicroPython scripts directly on a device, with live output and a serial interrupt action.
+- Open the native interactive REPL.
+- Inspect heap, filesystem and optional hardware metrics, run garbage collection and explicitly request resets.
+
+## Quick start
+
+Requires Python 3.11 or later, Git and a compatible serial-connected MicroPython device. CI covers Windows, Linux and macOS with Python 3.11 and 3.12; physical acceptance has been performed on the Hiwonder MaxArm ESP32 running MicroPython v1.12. Other boards and terminals are not yet hardware-certified.
 
 ```sh
-python -m pip install -e ".[dev]"
+git clone https://github.com/ViniciusDeMartinViude/lazympy.git
+cd lazympy
+python -m pip install .
 lazympy
 ```
 
-Serial discovery does not open ports. Select a port and press **i** for information or **f** to open its root directory. **Tab** switches focus, arrows select entries, **Enter** opens directories or previews files, **v** previews, **l** refreshes the local pane, **r** rescans ports, and **q** quits. Remote navigation and bounded UTF-8 previews are available. Keys 1–5 focus devices, local, remote, preview and logs. **u** uploads the highlighted local file into the open remote directory; **d** downloads the highlighted remote file into the open local directory. Both refuse existing destinations. Uploads are staged and verified by readback SHA-256; downloads are read twice and compared before publication. Failed uploads may leave a staging file; inspect it manually. Download publication requires local filesystem hard-link support. Common configuration secrets are masked heuristically in previews, not guaranteed to catch every secret.
+Launch from your project directory to browse its files. No board is automatically opened or probed at startup. Select a serial port, then press **f** to browse its root or **F10**, followed by **r**, for device metrics.
 
-**Safety:** mpremote operations can interrupt running MicroPython code even when using resume. Disconnect actuators or place robots in a safe maintenance state before inspection. No automatic board probing, resets, writes, or background polling. Transfers are explicit and must be performed only while hardware and other filesystem writers are inactive. A timeout is not a guarantee of device recovery.
+| Key | Action |
+| --- | --- |
+| F1 | All shortcuts |
+| F3 | Editor |
+| F4 | Native REPL |
+| F6 | Run selected local script |
+| F8 / Ctrl+C | Request interruption during script execution |
+| F9 | Last execution summary and output |
+| F10 | Device dashboard |
 
-## File management
+See the [user guide](docs/USER_GUIDE.md) for every shortcut and operation.
 
-F5 refreshes the focused filesystem. F7 creates a directory, F2 renames a file, and Delete removes a file or empty directory after explicit confirmation. Existing destinations, parent entries, boot/main Python files and .git names are protected for these operations. Directory rename and recursive deletion are disabled. Local file rename requires hard-link support. Remote mutations require exclusive maintenance access. Overwriting remains disabled.
+## Safety and scope
 
-## Comparison and planning
+**Serial inspection can interrupt running firmware. Disconnect actuators before testing or resetting robots and use a safe maintenance state.** No automatic reset, write, connection or background polling is requested by LazyMPY. Scripts and REPL commands are unrestricted; they can change files, reset boards or move hardware. Interrupt requests are not emergency stops. Do not rely on this software as a safety controller.
 
-Open both directories and press c to compare their currently loaded listings (F5 refreshes each pane). ? means equal size but unverified, ! means different size/type or hash, = means SHA-256 match at verification time, L/R means local/remote only, X excluded, / directory. Select a matching file and press h to verify full hashes or x for a UTF-8 diff (64 KiB per file). s shows a read-only plan in the preview panel; no synchronization writes are performed. Comparisons are non-recursive and exact-name based. Default exclusions cover protected names and common config/credential filenames; patterns are defined in comparison.py, not yet editable in the UI. Secret masking is heuristic. Work with inactive filesystem writers; refresh after external changes. Remote hash checks use a temporary host copy, not device-side hashing.
+Transfers refuse existing destinations; editor changes are local only. There is no verified backup/restore or transactional firmware replacement yet. Do not treat the filename guards as a security boundary. Work with exclusive access and no concurrent writers.
 
-## Roadmap
+## Project status
 
-- Device discovery and explicit read-only inspection (first increment)
-- Remote file navigation, preview and local file transfers
-- Exclusive interactive REPL handoff
-- Verified backup and restore
-- Device profiles and automation
+Version 0.3.0: interactive development milestone. The dev4 build passed CI and 23/23 device dashboard acceptance checks; earlier REPL, editor and execution increments were also accepted. Shortcut scrolling under constrained terminal height remains deferred. See [validation](docs/VALIDATION.md) and [changelog](CHANGELOG.md).
 
-## Development
+The next milestone is verified filesystem backup and recovery. See [roadmap](docs/ROADMAP.md).
 
-Install the optional developer dependencies and enable the local Ruff hook with `python -m pre_commit install`. Activate the development environment before committing. CI also runs Ruff and pytest.
+## Contributing
 
-```sh
-python -m pytest
-python -m ruff check .
-```
+Bug reports, device compatibility reports, documentation improvements and contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md), [architecture](docs/ARCHITECTURE.md) and [AGENTS.md](AGENTS.md).
 
-Hardware acceptance testing is required before release. See the existing LICENSE.
+[MIT license](LICENSE). Independent open-source project; not affiliated with MicroPython, Hiwonder or Lazydocker.
