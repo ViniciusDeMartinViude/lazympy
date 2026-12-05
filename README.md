@@ -23,6 +23,10 @@ F5 refreshes the focused filesystem. F7 creates a directory, F2 renames a file, 
 
 Open both directories and press c to compare their currently loaded listings (F5 refreshes each pane). ? means equal size but unverified, ! means different size/type or hash, = means SHA-256 match at verification time, L/R means local/remote only, X excluded, / directory. Select a matching file and press h to verify full hashes or x for a UTF-8 diff (64 KiB per file). s shows a read-only plan in the preview panel; no synchronization writes are performed. Comparisons are non-recursive and exact-name based. Default exclusions cover protected names and common config/credential filenames; patterns are defined in comparison.py, not yet editable in the UI. Secret masking is heuristic. Work with inactive filesystem writers; refresh after external changes. Remote hash checks use a temporary host copy, not device-side hashing.
 
+## Interactive REPL
+
+Select a serial device and press F4. Confirm the maintenance-state warning to temporarily suspend the file manager and launch the native mpremote REPL with inherited terminal input/output. Use Ctrl+C to interrupt device code and Ctrl-] to exit mpremote and return to LazyMPY. Command editing and history depend on the device REPL. No automatic reset is requested by LazyMPY. File operations are unavailable during the handoff. On return, the remote listing and comparison state are invalidated; press f to reload. REPL commands are unrestricted and can bypass file protections. An embedded console is not yet implemented.
+
 ## Roadmap
 
 - Device discovery and explicit read-only inspection (first increment)

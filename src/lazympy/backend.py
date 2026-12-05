@@ -39,6 +39,15 @@ class Backend:
             raise RuntimeError(result.stderr.strip() or result.stdout.strip() or "mpremote failed")
         return result.stdout
 
+    def repl(self, port: str) -> int:
+        """Hand the real terminal to mpremote for an exclusive REPL session."""
+        if not port or port.startswith("-"):
+            raise ValueError("Select a valid serial port.")
+        command = [sys.executable, "-m", "mpremote", "connect", port, "resume", "repl"]
+        with self._lock:
+            result = subprocess.run(command, check=False)
+        return result.returncode
+
     def info(self, port: str) -> str:
         return self._run(
             port, "exec",

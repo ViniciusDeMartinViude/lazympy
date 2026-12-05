@@ -14,6 +14,7 @@ from .comparison import compare_entries, excluded, sync_plan
 from .dialogs import FileDialog
 from .filesystem import Entry, local_entries, preview_text, remote_join, safe_local_name
 from .mutations import local_mutation, validate_name
+from .repl import ReplConfirmation
 
 COMPARISON_COLORS = {
     "=": "#78dbab",
@@ -69,6 +70,7 @@ class LazyMPY(App):
         ("h", "verify_hash", "Hash"),
         ("x", "show_diff", "Diff"),
         ("s", "sync_plan", "Plan"),
+        ("f4", "repl", "REPL"),
         ("q", "quit", "Quit"),
     ]
 
@@ -461,6 +463,39 @@ class LazyMPY(App):
         preview.write("READ-ONLY PLAN | cached directory snapshots | no changes applied")
         for line in sync_plan(self.comparison).splitlines():
             preview.write(comparison_line(line[:1], line[1:]))
+
+    def action_repl(self):
+        if self.busy:
+            self.log_message("Operation already in progress.")
+            return
+        port = self._selected_port()
+        if not port:
+            self.log_message("Select a serial device first.")
+            return
+
+        async def confirmed(accepted):
+            if not accepted or self.busy:
+                return
+            self.busy = True
+            self.query_one("#status", Label).update(f"{port} | exclusive REPL")
+            try:
+                with self.suspend():
+                    self.backend.repl(port)
+                self.log_message("REPL session ended.")
+            except KeyboardInterrupt:
+                self.log_message("REPL interrupted.")
+            except (OSError, SubprocessError, RuntimeError, ValueError) as exc:
+                self.log_message(f"REPL error: {exc}")
+            finally:
+                try:
+                    await self._clear_remote()
+                finally:
+                    self.busy = False
+                    self.query_one("#status", Label).update(
+                        "REPL closed | refresh remote filesystem"
+                    )
+
+        self.push_screen(ReplConfirmation(port), confirmed)
 
     def action_quit(self):
         if self.busy:
