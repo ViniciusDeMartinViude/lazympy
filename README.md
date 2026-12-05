@@ -33,6 +33,8 @@ Open both directories and press c to compare their currently loaded listings (F5
 
 ## Development
 
+Install the optional developer dependencies and enable the local Ruff hook with `python -m pre_commit install`. Activate the development environment before committing. CI also runs Ruff and pytest.
+
 ```sh
 python -m pytest
 python -m ruff check .
