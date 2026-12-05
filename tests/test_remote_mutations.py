@@ -18,7 +18,9 @@ def test_mutation_single_line():
 
 
 def test_mutation_timeout_no_retry():
-    with patch.object(Backend, "_run", side_effect=subprocess.TimeoutExpired("mpremote", 60)) as run:
-        with pytest.raises(RuntimeError, match="Outcome unknown"):
-            Backend().mutate("COM4", "rename", "/", "a.txt", "b.txt")
+    with (
+        patch.object(Backend, "_run", side_effect=subprocess.TimeoutExpired("mpremote", 60)) as run,
+        pytest.raises(RuntimeError, match="Outcome unknown"),
+    ):
+        Backend().mutate("COM4", "rename", "/", "a.txt", "b.txt")
     run.assert_called_once()
