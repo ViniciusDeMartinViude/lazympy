@@ -31,6 +31,10 @@ Select a serial device and press F4. Confirm the maintenance-state warning to te
 
 F1 opens the complete scrollable shortcut reference; the main footer shows essential function keys on a single line. Select a file and press F3 to open the editor. Python syntax highlighting, line numbers, undo/redo and Ctrl+F search are supported. Ctrl+S saves local files via staged replacement after checking for external changes; Esc closes with explicit discard confirmation if modified. Protected local files are read-only. Remote files are read-only and sensitive filenames are excluded; use the existing download action for a local copy. The editor accepts UTF-8 text up to 256 KiB, preserves uniform CRLF or LF on save, and normalizes mixed line endings. Work without concurrent file writers. No remote writes are performed by the editor.
 
+## Script execution
+
+Select a serial device and focus a local Python file, then press F6. Confirm the filename, port and SHA256 of the captured source. LazyMPY suspends its interface and invokes native mpremote run using a temporary host snapshot and resume. Output streams directly to the terminal; Ctrl+C attempts interruption. There is no automatic upload or reset, but arbitrary script code may change the device or operate actuators. Use safe maintenance conditions. A host interruption does not prove the device stopped. On return, cached remote listings are invalidated and F9 displays the last exit status and elapsed time. Output is not captured in the application. Protected startup filenames are blocked. F1 lists all shortcuts.
+
 ## Roadmap
 
 - Device discovery and explicit read-only inspection (first increment)

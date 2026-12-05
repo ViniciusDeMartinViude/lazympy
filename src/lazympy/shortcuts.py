@@ -27,5 +27,8 @@ class ShortcutScreen(ModalScreen):
             for key, _, description in self.shortcuts:
                 yield Label(f"{key.upper():<12} {description}", markup=False)
 
+    def on_mount(self):
+        self.query_one(VerticalScroll).focus()
+
     def action_close(self):
         self.dismiss()

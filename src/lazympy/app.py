@@ -1,4 +1,5 @@
 """Keyboard-driven local and remote filesystem browser."""
+from hashlib import sha256
 from pathlib import Path
 from subprocess import SubprocessError
 from typing import ClassVar
@@ -13,6 +14,7 @@ from .backend import Backend, discover
 from .comparison import compare_entries, excluded, sync_plan
 from .dialogs import FileDialog
 from .editor import EditorScreen, decode_text, read_local
+from .execution import RunConfirmation, script_snapshot
 from .filesystem import Entry, local_entries, preview_text, remote_join, safe_local_name
 from .mutations import local_mutation, validate_name
 from .repl import ReplConfirmation
@@ -76,6 +78,8 @@ class LazyMPY(App):
         ("x", "show_diff", "Diff"),
         ("s", "sync_plan", "Plan"),
         ("f4", "repl", "REPL"),
+        ("f6", "run_script", "Run local script"),
+        ("f9", "run_result", "Last execution result"),
         ("q", "quit", "Quit"),
     ]
 
@@ -90,6 +94,7 @@ class LazyMPY(App):
         self.local_items = []
         self.remote_items = []
         self.comparison = {}
+        self.last_execution = None
 
     def compose(self) -> ComposeResult:
         yield Header()
@@ -111,7 +116,7 @@ class LazyMPY(App):
                 yield Label("[5] Operation log", markup=False)
                 yield RichLog(id="log", markup=False, wrap=True)
         yield Label("Ready | no active serial session", id="status", markup=False)
-        yield Label("F1 All keys | F2 Rename | F3 Edit | F4 REPL | F5 Refresh | F7 Mkdir",
+        yield Label("F1 All keys | F3 Edit | F4 REPL | F5 Refresh | F6 Run | F9 Result",
                     id="shortcut-bar", markup=False)
 
     async def on_mount(self):
@@ -510,6 +515,67 @@ class LazyMPY(App):
                 await self.action_local_refresh()
 
         self.push_screen(EditorScreen(entry.name, data, path), closed)
+
+    def action_run_script(self):
+        if self.busy:
+            self.log_message("Operation already in progress.")
+            return
+        if self.focused is not self.query_one("#local"):
+            self.log_message("Focus the local file pane first.")
+            return
+        entry = self._chosen_file("local", self.local_items)
+        port = self._selected_port()
+        if entry is None or not port:
+            self.log_message("Select a local script and serial device.")
+            return
+        try:
+            data = script_snapshot(self.local_path / entry.name)
+        except (OSError, ValueError) as exc:
+            self.log_message(f"Run blocked: {exc}")
+            return
+        digest = sha256(data).hexdigest()
+
+        async def confirmed(accepted):
+            if not accepted or self.busy:
+                return
+            self.busy = True
+            self.last_execution = None
+            self.query_one("#status", Label).update(f"{port} | script execution")
+            try:
+                with self.suspend():
+                    print(f"Running {entry.name} on {port}. Ctrl+C to interrupt.", flush=True)
+                    result = self.backend.run_script(port, data)
+                    print(f"Exit: {result.returncode} | {result.elapsed:.2f}s", flush=True)
+                if result.interrupted:
+                    state = "Interrupted; device state unknown"
+                elif result.returncode == 0:
+                    state = "Completed (exit 0)"
+                else:
+                    state = f"Nonzero exit ({result.returncode}); inspect device"
+                self.last_execution = (
+                    f"{entry.name} | {port}\n{state}\n"
+                    f"Elapsed: {result.elapsed:.2f}s\nSHA256: {digest}"
+                )
+            except (OSError, SubprocessError, RuntimeError, ValueError) as exc:
+                self.last_execution = f"{entry.name} | {port}\nExecution error: {exc}"
+            finally:
+                try:
+                    await self._clear_remote()
+                finally:
+                    self.busy = False
+                    self.query_one("#status", Label).update(
+                        "Execution ended | refresh remote filesystem"
+                    )
+            self.action_run_result()
+
+        self.push_screen(RunConfirmation(port, entry.name, digest), confirmed)
+
+    def action_run_result(self):
+        if self.busy:
+            return
+        preview = self.query_one("#preview", RichLog)
+        preview.clear()
+        preview.write(self.last_execution or "No execution results yet.")
 
     def action_repl(self):
         if self.busy:

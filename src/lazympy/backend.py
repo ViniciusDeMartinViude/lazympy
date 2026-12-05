@@ -12,6 +12,7 @@ from serial.tools import list_ports
 
 from .comparison import text_diff
 from .editor import LIMIT
+from .execution import execute_script
 from .filesystem import remote_entries
 from .mutations import remote_mutation_code
 
@@ -48,6 +49,10 @@ class Backend:
         with self._lock:
             result = subprocess.run(command, check=False)
         return result.returncode
+
+    def run_script(self, port, data):
+        with self._lock:
+            return execute_script(port, data)
 
     def info(self, port: str) -> str:
         return self._run(
