@@ -21,16 +21,16 @@ class FileDialog(ModalScreen):
         super().__init__()
         self.operation = operation
         self.location = location
-        self.name = name
+        self.entry_name = name
 
     def compose(self) -> ComposeResult:
         with Vertical(id="file-dialog"):
             yield Label(f"{self.operation.upper()} | {self.location}", markup=False)
             if self.operation == "delete":
-                yield Label(f"Permanently delete {self.name}? Empty directories only.",
+                yield Label(f"Permanently delete {self.entry_name}? Empty directories only.",
                             markup=False)
             else:
-                yield Input(value=self.name if self.operation == "rename" else "",
+                yield Input(value=self.entry_name if self.operation == "rename" else "",
                             placeholder="New name", id="new-name")
             with Horizontal():
                 yield Button("Cancel", id="cancel")
