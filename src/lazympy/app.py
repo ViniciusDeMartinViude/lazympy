@@ -1,4 +1,7 @@
 """Terminal interface for the first development increment."""
+from subprocess import SubprocessError
+from typing import ClassVar
+
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.widgets import Footer, Header, Label, ListItem, ListView, RichLog
@@ -14,7 +17,7 @@ class LazyMPY(App):
     ListView { height: 1fr; }
     RichLog { height: 1fr; }
     """
-    BINDINGS = [
+    BINDINGS: ClassVar = [
         ("r", "scan", "Rescan"),
         ("i", "inspect", "Device info"),
         ("f", "files", "Remote files"),
@@ -80,7 +83,7 @@ class LazyMPY(App):
     def _execute(self, operation, port):
         try:
             output = getattr(self.backend, operation)(port)
-        except Exception as exc:
+        except (OSError, SubprocessError, RuntimeError, ValueError) as exc:
             output = f"Error: {exc}"
         self.call_from_thread(self._finish, output)
 
