@@ -1,5 +1,6 @@
 """Filesystem models shared by local and remote browsers."""
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
@@ -48,6 +49,22 @@ def preview_text(data):
     if b"\x00" in data:
         return "[Binary file: preview unavailable]"
     try:
-        return data[:PREVIEW_LIMIT].decode("utf-8")
+        return redact_secrets(data[:PREVIEW_LIMIT].decode("utf-8"))
     except UnicodeDecodeError:
         return "[Binary or non-UTF-8 file: preview unavailable]"
+
+
+def safe_local_name(name):
+    if (not name or name in (".", "..") or any(c in name for c in '/\\:*?"<>|')
+            or name.endswith((" ", ".")) or any(ord(c) < 32 for c in name)):
+        raise ValueError("Unsafe local filename.")
+    stem = name.split(".")[0].upper()
+    if stem in {"CON", "PRN", "AUX", "NUL"} or re.fullmatch(r"(COM|LPT)[1-9]", stem):
+        raise ValueError("Reserved local filename.")
+    return name
+
+
+def redact_secrets(text):
+    # Conservative whole-line masking for common configuration assignments.
+    pattern = r"(?im)^(\s*[\"']?[\w.-]*(?:password|passwd|secret|token|api[_-]?key)[\w.-]*[\"']?\s*[:=]).*$"
+    return re.sub(pattern, r"\1 [REDACTED]", text)

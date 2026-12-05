@@ -1,7 +1,12 @@
 """Explicit, serialized mpremote operations."""
+import hashlib
+import os
 import subprocess
 import sys
-from threading import Lock
+import uuid
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import RLock
 
 from .filesystem import remote_entries
 
@@ -17,15 +22,15 @@ def discover():
 
 class Backend:
     def __init__(self):
-        self._lock = Lock()
+        self._lock = RLock()
 
-    def _run(self, port: str, *args: str) -> str:
+    def _run(self, port: str, *args: str, timeout=20) -> str:
         if not port or port.startswith("-"):
             raise ValueError("Select a valid serial port.")
         command = [sys.executable, "-m", "mpremote", "connect", port, "resume", *args]
         with self._lock:
             result = subprocess.run(
-                command, capture_output=True, text=True, errors="replace", timeout=20,
+                command, capture_output=True, text=True, errors="replace", timeout=timeout,
                 check=False,
             )
         if result.returncode:
@@ -63,3 +68,57 @@ class Backend:
             if line.startswith("LAZYMPY:"):
                 return bytes.fromhex(line.removeprefix("LAZYMPY:"))
         raise ValueError("Remote preview response missing.")
+
+
+    def upload(self, port, source, destination):
+        # Stage on both hosts; verify bytes before publishing the final remote name.
+        source = Path(source)
+        if not source.is_file():
+            raise ValueError("Source is not a regular file.")
+        stage = destination + ".lazympy-" + uuid.uuid4().hex
+        with self._lock, TemporaryDirectory() as directory:
+            snapshot = Path(directory) / "source.bin"
+            snapshot.write_bytes(source.read_bytes())
+            expected = file_hash(snapshot)
+            check = Path(directory) / "verify.bin"
+            self._ensure_missing(port, destination)
+            self._run(port, "fs", "cp", str(snapshot), ":" + stage, timeout=120)
+            self._run(port, "fs", "cp", ":" + stage, str(check), timeout=120)
+            if file_hash(check) != expected:
+                raise RuntimeError(f"Verification failed; staged file retained: {stage}")
+            code = (
+                "import os\n"
+                f"if {destination.rsplit('/', 1)[1]!r} in "
+                f"os.listdir({destination.rsplit('/', 1)[0] or '/'!r}):\n"
+                " raise OSError('Destination exists')\n"
+                f"os.rename({stage!r}, {destination!r})"
+            )
+            self._run(port, "exec", code)
+        return f"Upload verified: {destination} | SHA256 {expected}"
+
+    def _ensure_missing(self, port, path):
+        parent, name = path.rsplit("/", 1)
+        if any(entry.name.casefold() == name.casefold()
+               for entry in self.directory(port, parent or "/")):
+            raise ValueError("Destination exists. Overwrite is disabled.")
+
+    def download(self, port, source, destination):
+        destination = Path(destination)
+        if destination.exists() or destination.is_symlink():
+            raise ValueError("Destination exists. Overwrite is disabled.")
+        with self._lock, TemporaryDirectory(dir=destination.parent) as directory:
+            first = Path(directory) / "first.bin"
+            second = Path(directory) / "second.bin"
+            self._run(port, "fs", "cp", ":" + source, str(first), timeout=120)
+            self._run(port, "fs", "cp", ":" + source, str(second), timeout=120)
+            expected = file_hash(first)
+            if file_hash(second) != expected:
+                raise RuntimeError("Download verification failed; destination unchanged.")
+            # Atomic, no-replace publication on the same filesystem.
+            os.link(first, destination)
+        return f"Download verified: {destination} | SHA256 {expected}"
+
+
+def file_hash(path):
+    with Path(path).open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
