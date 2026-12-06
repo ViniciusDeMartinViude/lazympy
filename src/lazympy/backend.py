@@ -55,6 +55,9 @@ class Backend:
         with self._lock:
             return execute_script(port, data, stop, output)
 
+    def plugin_command(self, port, code):
+        return self._run(port, "exec", f"exec({code!r})", timeout=30)
+
     def device_operation(self, port, operation):
         if operation == "metrics":
             return parse_metrics(self._run(port, "exec", f"exec({METRICS_CODE!r})", timeout=30))

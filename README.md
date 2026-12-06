@@ -61,3 +61,7 @@ The next milestone is verified filesystem backup and recovery. See [roadmap](doc
 Bug reports, device compatibility reports, documentation improvements and contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md), [architecture](docs/ARCHITECTURE.md) and [AGENTS.md](AGENTS.md).
 
 [MIT license](LICENSE). Independent open-source project; not affiliated with MicroPython, Hiwonder or Lazydocker.
+
+## Development preview: device plugins
+
+See [plugin guide](docs/PLUGINS.md) for the initial trusted extension registry and MaxArm maintenance adapter.

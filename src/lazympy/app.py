@@ -20,6 +20,7 @@ from .editor import EditorScreen, decode_text, read_local
 from .execution import RunConfirmation, script_snapshot
 from .filesystem import Entry, local_entries, preview_text, remote_join, safe_local_name
 from .mutations import local_mutation, validate_name
+from .plugins.screen import PluginManager
 from .repl import ReplConfirmation
 from .shortcuts import ShortcutScreen
 
@@ -85,6 +86,7 @@ class LazyMPY(App):
         ("f8", "stop_script", "Interrupt script"),
         ("f9", "run_result", "Last execution result"),
         ("f10", "device_dashboard", "Device management"),
+        ("f12", "plugins", "Plugins"),
         Binding("ctrl+c", "stop_script", "Interrupt script", show=False, priority=True),
         ("q", "quit", "Quit"),
     ]
@@ -124,7 +126,7 @@ class LazyMPY(App):
                 yield Label("[5] Operation log", markup=False)
                 yield RichLog(id="log", markup=False, wrap=True)
         yield Label("Ready | no active serial session", id="status", markup=False)
-        yield Label("F1 Keys | F3 Edit | F4 REPL | F6 Run | F8 Stop | F9 Result | F10 Device",
+        yield Label("F1 Keys | F3 Edit | F4 REPL | F6 Run | F8 Stop | F10 Device | F12 Plugins",
                     id="shortcut-bar", markup=False)
 
     async def on_mount(self):
@@ -616,6 +618,24 @@ class LazyMPY(App):
         if self.last_execution and self.run_output:
             preview.write(Text(self.run_output))
         preview.focus()
+
+    def action_plugins(self):
+        if self.busy:
+            return
+        port = self._selected_port()
+        if not port:
+            self.log_message("Select a serial device first.")
+            return
+        self.busy = True
+
+        async def closed(_result):
+            try:
+                await self._clear_remote()
+            finally:
+                self.busy = False
+                self.query_one("#status", Label).update("Plugins closed | f refresh")
+
+        self.push_screen(PluginManager(port, self.backend), closed)
 
     def action_device_dashboard(self):
         if self.busy:
